@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Fixed Joint - No Jump</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f0f2f5;
+      padding: 20px;
+    }
+
+    canvas {
+      background: white;
+      border: 2px solid #333;
+      border-radius: 8px;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .readouts {
+      margin-top: 15px;
+      display: flex;
+      gap: 20px;
+    }
+
+    .box {
+      background: #222;
+      color: #0f0;
+      padding: 10px 20px;
+      border-radius: 5px;
+      font-family: monospace;
+      font-size: 1.2rem;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h3>Kinematic Chain (Strict 0-180 Limit)</h3>
+  <canvas id="canvas" width="750" height="600"></canvas>
+
+  <div class="readouts">
+    <div class="box">θ1: <span id="v1">0</span>°</div>
+    <div class="box">θ2: <span id="v2">0</span>°</div>
+    <div class="box" style="color: #a29bfe">θ3: <span id="v3">0</span>°</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const base = { x: 450, y: 550 };
+    let joint1 = { x: 450, y: 350 };
+    let joint2 = { x: 550, y: 400 };
+    let joint3 = { x: 550, y: 300 };
+    let center3 = { x: 150, y: 150 };
+    let p3 = { x: 220, y: 200 };
+
+    const L1 = 200, L2 = 130, L3 = 100, L_iso = 80;
+    let dragging = null;
+
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    function updatePositions(target, mx, my) {
+      if (target === 'joint1') {
+        let ang = Math.atan2(my - base.y, mx - base.x);
+        joint1.x = base.x + L1 * Math.cos(ang);
+        joint1.y = base.y + L1 * Math.sin(ang);
+        updatePositions('joint2', joint2.x, joint2.y);
+      }
+      else if (target === 'joint2') {
+        const ref = -Math.PI / 2; // Vertical up ref
+        let ang = Math.atan2(my - joint1.y, mx - joint1.x);
+        let diff = ang - ref;
+
+        // Normalization
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+
+        // THE FIX: Hard Clamp
+        // Instead of letting it flip, we force it to the nearest boundary
+        if (diff < 0) diff = 0;
+        if (diff > Math.PI) diff = Math.PI;
+
+        joint2.x = joint1.x + L2 * Math.cos(ref + diff);
+        joint2.y = joint1.y + L2 * Math.sin(ref + diff);
+        updatePositions('joint3', joint3.x, joint3.y);
+      }
+      else if (target === 'joint3') {
+        const ref = Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x);
+        let ang = Math.atan2(my - joint2.y, mx - joint2.x);
+        let diff = ang - ref;
+
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+
+        // THE FIX: Hard Clamp
+        // This stops the "Link 3" from swinging past the "Link 2" axis
+        if (diff < -Math.PI) diff = -Math.PI;
+        if (diff > 0) diff = 0;
+
+        joint3.x = joint2.x + L3 * Math.cos(ref + diff);
+        joint3.y = joint2.y + L3 * Math.sin(ref + diff);
+      }
+      else if (target === 'p3') {
+        let ang = Math.atan2(my - center3.y, mx - center3.x);
+        p3.x = center3.x + L_iso * Math.cos(ang);
+        p3.y = center3.y + L_iso * Math.sin(ang);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const getDeg = (p, o, ref) => {
+        let a = Math.atan2(p.y - o.y, p.x - o.x) - ref;
+        while (a < -Math.PI) a += Math.PI * 2; while (a > Math.PI) a -= Math.PI * 2;
+        let deg = Math.abs(a * 180 / Math.PI);
+        return (deg > 180) ? "180.0" : deg.toFixed(1);
+      };
+
+      // Angle between two vectors using dot product (always 0–180°)
+      const vecAngleDeg = (ax, ay, bx, by) => {
+        const dot = ax * bx + ay * by;
+        const mag = Math.hypot(ax, ay) * Math.hypot(bx, by);
+        if (mag === 0) return "0.0";
+        const cosA = Math.max(-1, Math.min(1, dot / mag));
+        return (Math.acos(cosA) * 180 / Math.PI).toFixed(1);
+      };
+
+      // θ2: angle between arm (joint1→joint2) and arm (joint2→base)
+      document.getElementById('v2').innerText = vecAngleDeg(
+        joint2.x - joint1.x, joint2.y - joint1.y,   // Link-2 direction
+        base.x - joint2.x, base.y - joint2.y    // joint2-to-base direction
+      );
+      document.getElementById('v1').innerText = getDeg(joint3, joint2, Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x));
+      document.getElementById('v3').innerText = getDeg(p3, center3, -Math.PI / 2);
+
+      // Ground & Labels
+      ctx.strokeStyle = "#333"; ctx.lineWidth = 2;
+      ctx.strokeRect(base.x - 20, base.y, 40, 10);
+
+      drawLink(base, joint1, "Standard LINK 1");
+      drawLink(joint1, joint2, "LINK 2");
+      drawLink(joint2, joint3, "LINK 3");
+      drawLink(center3, p3, "LINK Iso", "#6c5ce7");
+
+      ctx.setLineDash([5, 5]); ctx.strokeStyle = "#bbb";
+      ctx.beginPath(); ctx.moveTo(joint1.x, joint1.y); ctx.lineTo(joint1.x, joint1.y - 60); ctx.stroke();
+      ctx.setLineDash([]);
+
+      drawNode(base, "#333", "FIXED BASE");
+      drawNode(joint1, "#e74c3c", "Joint 1");
+      drawNode(joint2, "#3498db", "Joint 2");
+      drawNode(joint3, "#2ecc71", "Joint 3");
+      drawNode(center3, "#333", "Center");
+      drawNode(p3, "#6c5ce7", "θ3");
+    }
+
+    function drawLink(p1, p2, label, col = "#2d3436") {
+      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+      ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.stroke();
+      ctx.fillStyle = "#666"; ctx.font = "10px Arial";
+      ctx.fillText(label, (p1.x + p2.x) / 2 + 10, (p1.y + p2.y) / 2);
+    }
+
+    function drawNode(p, col, label = "") {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill(); ctx.stroke();
+      if (label) { ctx.fillStyle = "#333"; ctx.font = "bold 11px sans-serif"; ctx.fillText(label, p.x + 12, p.y + 5); }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      const r = canvas.getBoundingClientRect();
+      const m = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (dist(m, joint1) < 20) dragging = 'joint1';
+      else if (dist(m, joint2) < 20) dragging = 'joint2';
+      else if (dist(m, joint3) < 20) dragging = 'joint3';
+      else if (dist(m, p3) < 20) dragging = 'p3';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const r = canvas.getBoundingClientRect();
+      updatePositions(dragging, e.clientX - r.left, e.clientY - r.top);
+      draw();
+    });
+
+    window.addEventListener('mouseup', () => dragging = null);
+    draw();
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-analytics.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCZykLMrF-CXg6iNL2PNgqc3p9C3iZy6kk",
+      authDomain: "myarm-b718a.firebaseapp.com",
+      projectId: "myarm-b718a",
+      storageBucket: "myarm-b718a.firebasestorage.app",
+      messagingSenderId: "599288796892",
+      appId: "1:599288796892:web:95d03f62bccfcb5a0d0619",
+      measurementId: "G-412RZLGQT2"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const analytics = getAnalytics(app);
+
+    const DATABASE_URL = 'https://myarm-b718a-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+    // --- PUSH angles to Firebase ---
+    async function pushAngles(theta1, theta2, theta3) {
+      try {
+        const res = await fetch(`${DATABASE_URL}/sensors.json`, {
+          method: "PUT",   // overwrite sensors object
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            theta1: theta1,
+            theta2: theta2,
+            theta3: theta3
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        console.log("Angles pushed:", data);
+      } catch (err) {
+        console.error("Push error:", err);
+      }
+    }
+
+    // Example: push current displayed angles every 2 seconds
+    setInterval(() => {
+      const t1 = parseFloat(document.getElementById('v1').innerText);
+      const t2 = parseFloat(document.getElementById('v2').innerText);
+      const t3 = parseFloat(document.getElementById('v3').innerText);
+      pushAngles(t1, t2, t3);
+    }, 2000);
+  </script>
+
+</body>
+
+</html>

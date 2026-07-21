@@ -1,0 +1,20 @@
+{
+    "appId": "com.roboticarm.simulator",
+    "appName": "Robotic Arm",
+    "webDir": "www",
+    "server": {
+        "androidScheme": "https"
+    },
+    "android": {
+        "allowMixedContent": true,
+        "captureInput": true,
+        "webContentsDebuggingEnabled": true
+    },
+    "plugins": {
+        "SplashScreen": {
+            "launchShowDuration": 2000,
+            "backgroundColor": "#0a0e1a",
+            "showSpinner": false
+        }
+    }
+}

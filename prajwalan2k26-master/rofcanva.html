@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kinematic Chain Dashboard</title>
+  <style>
+    body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #f0f2f5; padding: 20px; }
+    canvas { background: white; border: 2px solid #333; border-radius: 8px; cursor: crosshair; touch-action: none; }
+    .readouts { margin-top: 15px; display: flex; gap: 20px; }
+    .box { background: #222; color: #0f0; padding: 10px 20px; border-radius: 5px; font-family: monospace; font-size: 1.2rem; }
+    .toggle { position: relative; display: inline-block; width: 60px; height: 34px; margin: 15px; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+              background-color: #ccc; transition: .4s; border-radius: 34px; }
+    .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px;
+                     background-color: white; transition: .4s; border-radius: 50%; }
+    input:checked + .slider { background-color: #2196F3; }
+    input:checked + .slider:before { transform: translateX(26px); }
+    .led { width: 20px; height: 20px; border-radius: 50%; background: red; display:inline-block; margin-left:10px; }
+  </style>
+</head>
+<body>
+
+  <h3>Kinematic Chain (Strict 0–180 Limit)</h3>
+
+  <!-- Modern toggle -->
+  <label class="toggle">
+    <input type="checkbox" id="webToggle">
+    <span class="slider"></span>
+  </label>
+  <span>Web Control</span>
+
+  <!-- LED indicators -->
+  <div>
+    Guester <div id="ledGuester" class="led"></div>
+    Maaster <div id="ledMaaster" class="led"></div>
+    Rep <div id="ledRep" class="led"></div>
+    Web <div id="ledWeb" class="led"></div>
+  </div>
+
+  <canvas id="canvas" width="750" height="600"></canvas>
+  
+  <div class="readouts">
+    <div class="box">θ1: <span id="v1">90</span>°</div>
+    <div class="box">θ2: <span id="v2">90</span>°</div>
+    <div class="box" style="color: #a29bfe">θ3: <span id="v3">90</span>°</div>
+  </div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
+  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-database.js";
+
+ const firebaseConfig = {
+    apiKey: "AIzaSyCZykLMrF-CXg6iNL2PNgqc3p9C3iZy6kk",
+    authDomain: "myarm-b718a.firebaseapp.com",
+    projectId: "myarm-b718a",
+    storageBucket: "myarm-b718a.firebasestorage.app",
+    messagingSenderId: "599288796892",
+    appId: "1:599288796892:web:95d03f62bccfcb5a0d0619",
+    measurementId: "G-412RZLGQT2"
+  };
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  // Initial state: web=0
+  set(ref(db, "switches/web"), 0);
+  set(ref(db, "switches/guester"), 0);
+  set(ref(db, "switches/maaster"), 0);
+  set(ref(db, "switches/rep"), 0);
+  document.getElementById("webToggle").checked = false;
+
+  // LED update
+  function updateLED(id, value) {
+    document.getElementById(id).style.background = value ? "green" : "red";
+  }
+  onValue(ref(db, "switches"), snap => {
+    const sw = snap.val();
+    if (!sw) return;
+    updateLED("ledGuester", sw.guester);
+    updateLED("ledMaaster", sw.maaster);
+    updateLED("ledRep", sw.rep);
+    updateLED("ledWeb", sw.web);
+  });
+
+  // Toggle logic
+  const webToggle = document.getElementById("webToggle");
+  let controllerMode = false;
+  webToggle.addEventListener("change", () => {
+    if (webToggle.checked) {
+      set(ref(db, "switches/web"), 1);
+      set(ref(db, "switches/guester"), 0);
+      set(ref(db, "switches/maaster"), 0);
+      set(ref(db, "switches/rep"), 0);
+      controllerMode = true;
+    } else {
+      set(ref(db, "switches/web"), 0);
+      controllerMode = false;
+    }
+  });
+
+  // --- Canvas logic with constant link lengths ---
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const base = {x: 375, y: 500};
+  const L1 = 150, L2 = 120, L3 = 100;
+  let theta1 = 90, theta2 = 90, theta3 = 90;
+  let joint1 = {x: base.x + L1*Math.cos(theta1*Math.PI/180), y: base.y - L1*Math.sin(theta1*Math.PI/180)};
+  let joint2 = {x: joint1.x + L2*Math.cos(theta2*Math.PI/180), y: joint1.y - L2*Math.sin(theta2*Math.PI/180)};
+  let joint3 = {x: joint2.x + L3*Math.cos(theta3*Math.PI/180), y: joint2.y - L3*Math.sin(theta3*Math.PI/180)};
+  let dragging = null;
+
+  function angleBetween(v1, v2){
+    const dot = v1.x*v2.x + v1.y*v2.y;
+    const mag1 = Math.hypot(v1.x,v1.y);
+    const mag2 = Math.hypot(v2.x,v2.y);
+    let ang = Math.acos(dot/(mag1*mag2));
+    return ang*180/Math.PI;
+  }
+
+  function updateAngles(){
+    let vBaseJ1 = {x: joint1.x-base.x, y: joint1.y-base.y};
+    let vHoriz = {x:1,y:0};
+    theta1 = angleBetween(vBaseJ1,vHoriz);
+
+    let vJ1J2 = {x: joint2.x-joint1.x, y: joint2.y-joint1.y};
+    let vJ1Base = {x: base.x-joint1.x, y: base.y-joint1.y};
+    theta2 = angleBetween(vJ1J2,vJ1Base);
+
+    let vJ2J3 = {x: joint3.x-joint2.x, y: joint3.y-joint2.y};
+    let vJ2J1 = {x: joint1.x-joint2.x, y: joint1.y-joint2.y};
+    theta3 = angleBetween(vJ2J3,vJ2J1);
+
+    theta1 = Math.max(0,Math.min(180,theta1));
+    theta2 = Math.max(0,Math.min(180,theta2));
+    theta3 = Math.max(0,Math.min(180,theta3));
+  }
+
+  function drawArm() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Links
+  ctx.lineWidth = 6; ctx.strokeStyle="#333";
+  ctx.beginPath(); ctx.moveTo(base.x,base.y); ctx.lineTo(joint1.x,joint1.y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(joint1.x,joint1.y); ctx.lineTo(joint2.x,joint2.y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(joint2.x,joint2.y); ctx.lineTo(joint3.x,joint3.y); ctx.stroke();
+
+  // Nodes
+  drawNode(base,"#000","Base");
+  drawNode(joint1,"#e74c3c","Joint1");
+  drawNode(joint2,"#3498db","Joint2");
+  drawNode(joint3,"#2ecc71","Joint3");
+
+  // Joystick boundaries
+  drawBoundary(joint1,40);
+  drawBoundary(joint2,40);
+  drawBoundary(joint3,40);
+
+  // Update angles from geometry
+  updateAngles();
+
+  // Readouts
+  document.getElementById('v1').innerText = theta1.toFixed(1);
+  document.getElementById('v2').innerText = theta2.toFixed(1);
+  document.getElementById('v3').innerText = theta3.toFixed(1);
+}
+
+function drawNode(p,col,label){
+  ctx.beginPath(); ctx.arc(p.x,p.y,10,0,Math.PI*2);
+  ctx.fillStyle=col; ctx.fill(); ctx.stroke();
+  ctx.fillStyle="#333"; ctx.font="10px Arial"; ctx.fillText(label,p.x+12,p.y+5);
+}
+
+function drawBoundary(p,radius){
+  ctx.beginPath();
+  ctx.arc(p.x,p.y,radius,0,Math.PI*2);
+  ctx.strokeStyle="#aaa";
+  ctx.setLineDash([5,5]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// Compute angles geometrically
+function angleBetween(v1, v2){
+  const dot = v1.x*v2.x + v1.y*v2.y;
+  const mag1 = Math.hypot(v1.x,v1.y);
+  const mag2 = Math.hypot(v2.x,v2.y);
+  let ang = Math.acos(dot/(mag1*mag2));
+  return ang*180/Math.PI;
+}
+
+function updateAngles(){
+  let vBaseJ1 = {x: joint1.x-base.x, y: joint1.y-base.y};
+  let vHoriz = {x:1,y:0};
+  theta1 = angleBetween(vBaseJ1,vHoriz);
+
+  let vJ1J2 = {x: joint2.x-joint1.x, y: joint2.y-joint1.y};
+  let vJ1Base = {x: base.x-joint1.x, y: base.y-joint1.y};
+  theta2 = angleBetween(vJ1J2,vJ1Base);
+
+  let vJ2J3 = {x: joint3.x-joint2.x, y: joint3.y-joint2.y};
+  let vJ2J1 = {x: joint1.x-joint2.x, y: joint1.y-joint2.y};
+  theta3 = angleBetween(vJ2J3,vJ2J1);
+
+  theta1 = Math.max(0,Math.min(180,theta1));
+  theta2 = Math.max(0,Math.min(180,theta2));
+  theta3 = Math.max(0,Math.min(180,theta3));
+}
+
+// Dragging logic with constant link lengths
+canvas.addEventListener('mousedown', e=>{
+  const r=canvas.getBoundingClientRect();
+  const m={x:e.clientX-r.left,y:e.clientY-r.top};
+  if(dist(m,joint1)<15) dragging="joint1";
+  else if(dist(m,joint2)<15) dragging="joint2";
+  else if(dist(m,joint3)<15) dragging="joint3";
+});
+window.addEventListener('mouseup',()=>dragging=null);
+window.addEventListener('mousemove', e=>{
+  if(!dragging) return;
+  const r=canvas.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+
+  if(dragging==="joint1"){ 
+    let ang = Math.atan2(my-base.y, mx-base.x);
+    joint1.x = base.x + L1*Math.cos(ang);
+    joint1.y = base.y + L1*Math.sin(ang);
+  }
+  if(dragging==="joint2"){ 
+    let ang = Math.atan2(my-joint1.y, mx-joint1.x);
+    joint2.x = joint1.x + L2*Math.cos(ang);
+    joint2.y = joint1.y + L2*Math.sin(ang);
+  }
+  if(dragging==="joint3"){ 
+    let ang = Math.atan2(my-joint2.y, mx-joint2.x);
+    joint3.x = joint2.x + L3*Math.cos(ang);
+    joint3.y = joint2.y + L3*Math.sin(ang);
+  }
+
+  if(controllerMode){
+    set(ref(db,"angles"),{theta1,theta2,theta3});
+  }
+  drawArm();
+});
+
+// Receiver mode listener
+// Receiver mode listener
+onValue(ref(db,"angles"), snap=>{
+  if(!controllerMode){
+    const ang=snap.val(); 
+    if(!ang) return;
+    theta1=ang.theta1; 
+    theta2=ang.theta2; 
+    theta3=ang.theta3;
+    // Recompute joint positions from angles
+    joint1.x = base.x + L1*Math.cos(theta1*Math.PI/180);
+    joint1.y = base.y - L1*Math.sin(theta1*Math.PI/180);
+    joint2.x = joint1.x + L2*Math.cos(theta2*Math.PI/180);
+    joint2.y = joint1.y - L2*Math.sin(theta2*Math.PI/180);
+    joint3.x = joint2.x + L3*Math.cos(theta3*Math.PI/180);
+    joint3.y = joint2.y - L3*Math.sin(theta3*Math.PI/180);
+    drawArm();
+  }
+});
+</script>
+</body>
+</html>

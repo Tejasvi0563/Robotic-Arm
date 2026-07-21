@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kinematic Chain - Firebase Pull (Fixed Base)</title>
+  <style>
+    body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #f0f2f5; padding: 20px; }
+    canvas { background: white; border: 2px solid #333; border-radius: 8px; }
+    .readouts { margin-top: 15px; display: flex; gap: 20px; }
+    .box { background: #222; color: #0f0; padding: 10px 20px; border-radius: 5px; font-family: monospace; font-size: 1.2rem; }
+  </style>
+</head>
+<body>
+
+  <h3>Kinematic Chain (Strict 0–180° Limit)</h3>
+  <canvas id="canvas" width="750" height="600"></canvas>
+  
+  <div class="readouts">
+    <div class="box">θ1: <span id="v1">0</span>°</div>
+    <div class="box">θ2: <span id="v2">0</span>°</div>
+    <div class="box" style="color: #a29bfe">θ3: <span id="v3">0</span>°</div>
+  </div>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  // 🔒 Fixed base and fixed Link 1
+  const base = { x: 450, y: 550 };
+  const L1 = 200, L2 = 130, L3 = 100;
+  let joint1 = { x: base.x, y: base.y - L1 }; // always fixed straight up
+  let joint2 = {}, joint3 = {};
+
+  // Iso link
+  const centerIso = { x: 150, y: 150 };
+  let pIso = { x: 220, y: 200 };
+  const L_iso = 80;
+
+  function updateAngles(t2, t3) {
+    // Clamp angles
+    t2 = Math.max(0, Math.min(180, t2));
+    t3 = Math.max(0, Math.min(180, t3));
+
+    // Convert to radians
+    let r2 = -Math.PI/2 + (t2 * Math.PI / 180); // relative to vertical
+    let r3 = r2 + (t3 * Math.PI / 180);
+
+    // Joint positions (Joint1 is fixed)
+    joint2.x = joint1.x + L2 * Math.cos(r2);
+    joint2.y = joint1.y + L2 * Math.sin(r2);
+
+    joint3.x = joint2.x + L3 * Math.cos(r3);
+    joint3.y = joint2.y + L3 * Math.sin(r3);
+
+    // Iso link (fixed vertical reference)
+    let rIso = -Math.PI/2;
+    pIso.x = centerIso.x + L_iso * Math.cos(rIso);
+    pIso.y = centerIso.y + L_iso * Math.sin(rIso);
+
+    // Update readouts
+    document.getElementById('v1').innerText = "Fixed"; // Link 1 locked
+    document.getElementById('v2').innerText = t2.toFixed(1);
+    document.getElementById('v3').innerText = t3.toFixed(1);
+
+    draw();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw links
+    drawLink(base, joint1, "LINK 1 (fixed)");
+    drawLink(joint1, joint2, "LINK 2");
+    drawLink(joint2, joint3, "LINK 3");
+    drawLink(centerIso, pIso, "LINK Iso", "#6c5ce7");
+
+    // Draw nodes
+    drawNode(base, "#333", "BASE (locked)");
+    drawNode(joint1, "#e74c3c", "Joint 1 (fixed)");
+    drawNode(joint2, "#3498db", "Joint 2");
+    drawNode(joint3, "#2ecc71", "Joint 3");
+    drawNode(centerIso, "#333", "Center");
+    drawNode(pIso, "#6c5ce7", "θ3");
+  }
+
+  function drawLink(p1, p2, label, col="#2d3436") {
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = "#666";
+    ctx.font = "10px Arial";
+    ctx.fillText(label, (p1.x+p2.x)/2 + 10, (p1.y+p2.y)/2);
+  }
+
+  function drawNode(p, col, label="") {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 8, 0, Math.PI*2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.stroke();
+    if(label) {
+      ctx.fillStyle = "#333";
+      ctx.font="bold 11px sans-serif";
+      ctx.fillText(label, p.x + 12, p.y + 5);
+    }
+  }
+</script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-analytics.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCZykLMrF-CXg6iNL2PNgqc3p9C3iZy6kk",
+    authDomain: "myarm-b718a.firebaseapp.com",
+    projectId: "myarm-b718a",
+    storageBucket: "myarm-b718a.firebasestorage.app",
+    messagingSenderId: "599288796892",
+    appId: "1:599288796892:web:95d03f62bccfcb5a0d0619",
+    measurementId: "G-412RZLGQT2"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+
+  const DATABASE_URL = 'https://myarm-b718a-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+  async function fetchSensors() {
+    try {
+      const res = await fetch(`${DATABASE_URL}/sensors.json`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      console.log('Pulled sensors:', data);
+
+      if (data) {
+        const t1 = Math.max(0, Math.min(180, data.theta1 ?? 90));
+        const t2 = Math.max(0, Math.min(180, data.theta2 ?? 0));
+        const t3 = Math.max(0, Math.min(180, data.theta3 ?? 0));
+        updateAngles(t1, t2, t3);
+      }
+    } catch (err) {
+      console.error('Fetch error:', err);
+    }
+  }
+
+  // Poll sensors every 1 second
+  setInterval(fetchSensors, 1000);
+</script>
+
+</body>
+</html>

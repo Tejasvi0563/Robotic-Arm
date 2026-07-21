@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kinematic Chain Dashboard</title>
+  <style>
+    body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #f0f2f5; padding: 20px; }
+    canvas { background: white; border: 2px solid #333; border-radius: 8px; cursor: crosshair; touch-action: none; }
+    .readouts { margin-top: 15px; display: flex; gap: 20px; }
+    .box { background: #222; color: #0f0; padding: 10px 20px; border-radius: 5px; font-family: monospace; font-size: 1.2rem; }
+    .toggle { position: relative; display: inline-block; width: 60px; height: 34px; margin: 15px; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+              background-color: #ccc; transition: .4s; border-radius: 34px; }
+    .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px;
+                     background-color: white; transition: .4s; border-radius: 50%; }
+    input:checked + .slider { background-color: #2196F3; }
+    input:checked + .slider:before { transform: translateX(26px); }
+    .led { width: 20px; height: 20px; border-radius: 50%; background: red; display:inline-block; margin-left:10px; }
+  </style>
+</head>
+<body>
+
+  <h3>Kinematic Chain (Strict 0–180 Limit)</h3>
+
+  <!-- Modern toggle -->
+  <label class="toggle">
+    <input type="checkbox" id="webToggle">
+    <span class="slider"></span>
+  </label>
+  <span>Web Control</span>
+
+  <!-- LED indicators -->
+  <div>
+    Guester <div id="ledGuester" class="led"></div>
+    Maaster <div id="ledMaaster" class="led"></div>
+    Rep <div id="ledRep" class="led"></div>
+    Web <div id="ledWeb" class="led"></div>
+  </div>
+
+  <canvas id="canvas" width="750" height="600"></canvas>
+  
+  <div class="readouts">
+    <div class="box">θ1: <span id="v1">0</span>°</div>
+    <div class="box">θ2: <span id="v2">0</span>°</div>
+    <div class="box" style="color: #a29bfe">θ3: <span id="v3">0</span>°</div>
+  </div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
+  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT.firebaseapp.com",
+    databaseURL: "https://YOUR_PROJECT.firebaseio.com",
+    projectId: "YOUR_PROJECT",
+    storageBucket: "YOUR_PROJECT.appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  // Initial state: web=0
+  set(ref(db, "switches/web"), 0);
+  set(ref(db, "switches/guester"), 0);
+  set(ref(db, "switches/maaster"), 0);
+  set(ref(db, "switches/rep"), 0);
+  document.getElementById("webToggle").checked = false;
+
+  // LED update
+  function updateLED(id, value) {
+    document.getElementById(id).style.background = value ? "green" : "red";
+  }
+  onValue(ref(db, "switches"), snap => {
+    const sw = snap.val();
+    if (!sw) return;
+    updateLED("ledGuester", sw.guester);
+    updateLED("ledMaaster", sw.maaster);
+    updateLED("ledRep", sw.rep);
+    updateLED("ledWeb", sw.web);
+  });
+
+  // Toggle logic
+  const webToggle = document.getElementById("webToggle");
+  webToggle.addEventListener("change", () => {
+    if (webToggle.checked) {
+      set(ref(db, "switches/web"), 1);
+      set(ref(db, "switches/guester"), 0);
+      set(ref(db, "switches/maaster"), 0);
+      set(ref(db, "switches/rep"), 0);
+      controllerMode = true;
+    } else {
+      set(ref(db, "switches/web"), 0);
+      controllerMode = false;
+    }
+  });
+
+  // --- Canvas logic (simplified skeleton) ---
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  let theta1 = 90, theta2 = 90, theta3 = 90;
+  let dragging = null;
+
+  function drawArm() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.save();
+    ctx.translate(375,300);
+    ctx.rotate(theta1*Math.PI/180);
+    ctx.fillRect(0,0,150,10);
+    ctx.translate(150,0);
+    ctx.rotate(theta2*Math.PI/180);
+    ctx.fillRect(0,0,100,10);
+    ctx.translate(100,0);
+    ctx.rotate(theta3*Math.PI/180);
+    ctx.fillRect(0,0,80,10);
+    ctx.restore();
+    document.getElementById('v1').innerText = theta1.toFixed(1);
+    document.getElementById('v2').innerText = theta2.toFixed(1);
+    document.getElementById('v3').innerText = theta3.toFixed(1);
+  }
+  setInterval(drawArm,50);
+
+  // Dragging logic (incremental)
+  canvas.addEventListener('mousedown', e => { dragging = true; });
+  window.addEventListener('mouseup', () => dragging = false);
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    theta1 += (e.movementX)*0.1;
+    theta2 += (e.movementY)*0.1;
+    theta3 += (e.movementX+e.movementY)*0.05;
+    theta1 = Math.max(0,Math.min(180,theta1));
+    theta2 = Math.max(0,Math.min(180,theta2));
+    theta3 = Math.max(0,Math.min(180,theta3));
+    if (controllerMode) {
+      set(ref(db,"angles"),{theta1,theta2,theta3});
+    }
+  });
+
+  // Receiver mode listener
+  let controllerMode = false;
+  onValue(ref(db,"angles"), snap => {
+    if (!controllerMode) {
+      const ang = snap.val();
+      if (!ang) return;
+      theta1 = ang.theta1;
+      theta2 = ang.theta2;
+      theta3 = ang.theta3;
+    }
+  });
+</script>
+</body>
+</html>

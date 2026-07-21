@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Robotic Arm Simulator</title>
+
+    <!-- Google Fonts: Orbitron (futuristic titles) + Rajdhani (body/mono) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Rajdhani:wght@400;500;600&display=swap"
+        rel="stylesheet">
+
+    <style>
+        /* =============================================
+           CSS CUSTOM PROPERTIES — THEME TOKENS
+        ============================================= */
+        :root {
+            --transition-speed: 0.4s;
+        }
+
+        [data-theme="dark"] {
+            --bg: #0a0e1a;
+            --surface: rgba(13, 17, 35, 0.85);
+            --border: rgba(0, 245, 255, 0.18);
+            --text: #e0e8ff;
+            --text-muted: #7a8aaa;
+            --accent: #00f5ff;
+            --accent-glow: rgba(0, 245, 255, 0.35);
+            --secondary: #a29bfe;
+            --green: #00ff88;
+            --canvas-bg: #0d1117;
+            --canvas-border: rgba(0, 245, 255, 0.3);
+            --panel-bg: rgba(0, 245, 255, 0.05);
+            --toggle-icon: "🌙";
+        }
+
+        [data-theme="light"] {
+            --bg: #eef2ff;
+            --surface: rgba(255, 255, 255, 0.82);
+            --border: rgba(99, 102, 241, 0.25);
+            --text: #1e1b4b;
+            --text-muted: #6b7280;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.3);
+            --secondary: #7c3aed;
+            --green: #059669;
+            --canvas-bg: #f8faff;
+            --canvas-border: rgba(99, 102, 241, 0.35);
+            --panel-bg: rgba(99, 102, 241, 0.06);
+            --toggle-icon: "☀️";
+        }
+
+        /* =============================================
+           BASE RESET & BODY
+        ============================================= */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            padding: 24px 16px 40px;
+            transition: background var(--transition-speed), color var(--transition-speed);
+            overflow-x: hidden;
+        }
+
+        /* Animated grid background */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(var(--border) 1px, transparent 1px),
+                linear-gradient(90deg, var(--border) 1px, transparent 1px);
+            background-size: 50px 50px;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.6;
+            animation: gridPulse 8s ease-in-out infinite alternate;
+        }
+
+        /* Ambient glow */
+        body::after {
+            content: '';
+            position: fixed;
+            top: -200px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 700px;
+            height: 700px;
+            border-radius: 50%;
+            background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+            animation: glowPulse 5s ease-in-out infinite alternate;
+        }
+
+        @keyframes gridPulse {
+            from {
+                opacity: 0.4;
+            }
+
+            to {
+                opacity: 0.8;
+            }
+        }
+
+        @keyframes glowPulse {
+            from {
+                opacity: 0.4;
+                transform: translateX(-50%) scale(0.95);
+            }
+
+            to {
+                opacity: 0.8;
+                transform: translateX(-50%) scale(1.05);
+            }
+        }
+
+        /* =============================================
+           HEADER
+        ============================================= */
+        header {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            max-width: 780px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            padding: 0 4px;
+        }
+
+        .header-text h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(1rem, 3vw, 1.5rem);
+            font-weight: 800;
+            letter-spacing: 3px;
+            background: linear-gradient(120deg, var(--accent), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-shadow: none;
+            line-height: 1.2;
+        }
+
+        .header-text p {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-top: 3px;
+            font-weight: 500;
+        }
+
+        /* Theme toggle button */
+        #themeToggle {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            font-size: 1.2rem;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+            box-shadow: 0 0 12px var(--accent-glow);
+            flex-shrink: 0;
+        }
+
+        #themeToggle:hover {
+            transform: scale(1.12) rotate(20deg);
+            box-shadow: 0 0 22px var(--accent-glow);
+            border-color: var(--accent);
+        }
+
+        /* =============================================
+           CANVAS WRAPPER & OVERLAYS
+        ============================================= */
+        .canvas-wrapper {
+            position: relative;
+            z-index: 10;
+            display: inline-block;
+            border-radius: 16px;
+            box-shadow:
+                0 0 0 1px var(--canvas-border),
+                0 0 40px var(--accent-glow),
+                0 20px 60px rgba(0, 0, 0, 0.4);
+            transition: box-shadow var(--transition-speed);
+        }
+
+        canvas {
+            display: block;
+            border-radius: 14px;
+            cursor: crosshair;
+            touch-action: none;
+            background: var(--canvas-bg);
+            transition: background var(--transition-speed);
+            max-width: 100%;
+            height: auto;
+        }
+
+        /* ---- Clamp panel (top-right) ---- */
+        .clamp-section {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border);
+            padding: 10px 14px;
+            border-radius: 12px;
+            box-shadow: 0 0 18px var(--accent-glow);
+            transition: all var(--transition-speed);
+        }
+
+        .clamp-section label {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 600;
+            font-size: 0.65rem;
+            color: var(--accent);
+            letter-spacing: 2.5px;
+            text-transform: uppercase;
+            text-shadow: 0 0 8px var(--accent);
+        }
+
+        /* Custom neon range slider */
+        .clamp-section input[type=range] {
+            width: 150px;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--accent), var(--secondary));
+            outline: none;
+            cursor: pointer;
+        }
+
+        .clamp-section input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 10px var(--accent);
+            cursor: pointer;
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+
+        .clamp-section input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.3);
+            box-shadow: 0 0 18px var(--accent);
+        }
+
+        .clamp-val {
+            font-family: 'Rajdhani', monospace;
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--accent);
+            letter-spacing: 1px;
+            text-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        /* ---- Readouts panel (bottom-left) ---- */
+        .readouts {
+            position: absolute;
+            bottom: 12px;
+            left: 12px;
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .box {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border);
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-family: 'Orbitron', monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--green);
+            letter-spacing: 1px;
+            box-shadow: 0 0 12px rgba(0, 255, 136, 0.2);
+            text-shadow: 0 0 8px currentColor;
+            transition: all var(--transition-speed);
+        }
+
+        .box.theta3 {
+            color: var(--secondary);
+            box-shadow: 0 0 12px rgba(162, 155, 254, 0.25);
+        }
+
+        /* =============================================
+           STATUS BAR
+        ============================================= */
+        .status-bar {
+            position: relative;
+            z-index: 10;
+            margin-top: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            font-family: 'Rajdhani', sans-serif;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--green);
+            box-shadow: 0 0 8px var(--green);
+            animation: blink 1.8s ease-in-out infinite;
+        }
+
+        @keyframes blink {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.2;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ===== HEADER ===== -->
+    <header>
+        <div class="header-text">
+            <h1>ROBOTIC ARM SIMULATOR</h1>
+            <p>Kinematic Chain &nbsp;·&nbsp; 0–180° Limit</p>
+        </div>
+        <button id="themeToggle" title="Toggle theme" aria-label="Toggle dark/light theme">🌙</button>
+    </header>
+
+    <!-- ===== CANVAS AREA ===== -->
+    <div class="canvas-wrapper">
+        <canvas id="canvas" width="750" height="600"></canvas>
+
+        <!-- Clamp Slider — top right -->
+        <div class="clamp-section">
+            <label for="clampSlider">CLAMP</label>
+            <input type="range" id="clampSlider" min="0" max="180" value="0"
+                oninput="document.getElementById('clampVal').innerText = this.value">
+            <div class="clamp-val"><span id="clampVal">0</span>°</div>
+        </div>
+
+        <!-- Angle Readouts — bottom left -->
+        <div class="readouts">
+            <div class="box">θ1: <span id="v1">0</span>°</div>
+            <div class="box">θ2: <span id="v2">0</span>°</div>
+            <div class="box theta3">θ3: <span id="v3">0</span>°</div>
+        </div>
+    </div>
+
+    <!-- Status bar -->
+    <div class="status-bar">
+        <div class="status-dot"></div>
+        <span>Firebase Sync Active &nbsp;·&nbsp; Touch &amp; Mouse Enabled</span>
+    </div>
+
+
+    <!-- =============================================
+         KINEMATIC CHAIN JAVASCRIPT
+    ============================================= -->
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        const base = { x: 450, y: 550 };
+        let joint1 = { x: 450, y: 350 };
+        let joint2 = { x: 550, y: 400 };
+        let joint3 = { x: 550, y: 300 };
+        let center3 = { x: 150, y: 150 };
+        let p3 = { x: 220, y: 200 };
+
+        const L1 = 200, L2 = 130, L3 = 100, L_iso = 80;
+        let dragging = null;
+
+        const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+        /* ---------- KINEMATICS ---------- */
+        function updatePositions(target, mx, my) {
+            if (target === 'joint1') {
+                let ang = Math.atan2(my - base.y, mx - base.x);
+                joint1.x = base.x + L1 * Math.cos(ang);
+                joint1.y = base.y + L1 * Math.sin(ang);
+                updatePositions('joint2', joint2.x, joint2.y);
+            }
+            else if (target === 'joint2') {
+                // Preserve relative angle of link3 w.r.t link2
+                const oldLink2Ang = Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x);
+                const oldLink3Ang = Math.atan2(joint3.y - joint2.y, joint3.x - joint2.x);
+                const relAng = oldLink3Ang - oldLink2Ang;
+
+                const ref = -Math.PI / 2;
+                let ang = Math.atan2(my - joint1.y, mx - joint1.x);
+                let diff = ang - ref;
+
+                // Normalize diff into [0, 2π]
+                while (diff < 0) diff += Math.PI * 2;
+                while (diff > Math.PI * 2) diff -= Math.PI * 2;
+                // Forbidden zone is (π, 2π). Snap to nearest boundary.
+                if (diff > Math.PI) {
+                    diff = (diff < Math.PI * 1.5) ? Math.PI : 0;
+                }
+
+                joint2.x = joint1.x + L2 * Math.cos(ref + diff);
+                joint2.y = joint1.y + L2 * Math.sin(ref + diff);
+
+                // Reposition joint3 — same relative angle, constant L3
+                const newLink2Ang = Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x);
+                const newLink3Ang = newLink2Ang + relAng;
+                joint3.x = joint2.x + L3 * Math.cos(newLink3Ang);
+                joint3.y = joint2.y + L3 * Math.sin(newLink3Ang);
+            }
+            else if (target === 'joint3') {
+                const ref = Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x) + Math.PI / 2;
+                let ang = Math.atan2(my - joint2.y, mx - joint2.x);
+                let diff = ang - ref;
+
+                // Normalize diff into [-2π, 0]
+                while (diff > 0) diff -= Math.PI * 2;
+                while (diff < -Math.PI * 2) diff += Math.PI * 2;
+                // Forbidden zone is (-2π, -π). Snap to nearest boundary.
+                if (diff < -Math.PI) {
+                    diff = (diff > -Math.PI * 1.5) ? -Math.PI : 0;
+                }
+
+                joint3.x = joint2.x + L3 * Math.cos(ref + diff);
+                joint3.y = joint2.y + L3 * Math.sin(ref + diff);
+            }
+            else if (target === 'p3') {
+                let ang = Math.atan2(my - center3.y, mx - center3.x);
+                p3.x = center3.x + L_iso * Math.cos(ang);
+                p3.y = center3.y + L_iso * Math.sin(ang);
+            }
+        }
+
+        /* ---------- THEME-AWARE PALETTE ---------- */
+        function getPalette() {
+            const dark = document.documentElement.dataset.theme === 'dark';
+            return {
+                link1: dark ? '#00f5ff' : '#6366f1',
+                link2: dark ? '#a29bfe' : '#7c3aed',
+                link3: dark ? '#00ff88' : '#059669',
+                linkIso: dark ? '#fd79a8' : '#db2777',
+                base: dark ? '#475569' : '#64748b',
+                joint1: dark ? '#f97316' : '#ea580c',
+                joint2: dark ? '#38bdf8' : '#0284c7',
+                joint3: dark ? '#4ade80' : '#16a34a',
+                center3: dark ? '#94a3b8' : '#475569',
+                p3: dark ? '#a29bfe' : '#7c3aed',
+                dash: dark ? 'rgba(0,245,255,0.4)' : 'rgba(99,102,241,0.4)',
+                text: dark ? '#94a3b8' : '#64748b',
+                label: dark ? '#e0e8ff' : '#1e1b4b',
+                glow: dark,
+            };
+        }
+
+        /* ---------- DRAW ---------- */
+        function draw() {
+            const p = getPalette();
+
+            // Clear with semi-transparent bg for motion blur effect
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const getDeg = (pt, o, ref) => {
+                let a = Math.atan2(pt.y - o.y, pt.x - o.x) - ref;
+                while (a < -Math.PI) a += Math.PI * 2;
+                while (a > Math.PI) a -= Math.PI * 2;
+                let deg = Math.abs(a * 180 / Math.PI);
+                return (deg > 180) ? '180.0' : deg.toFixed(1);
+            };
+
+            document.getElementById('v2').innerText = getDeg(joint2, joint1, -Math.PI / 2);
+            document.getElementById('v1').innerText = getDeg(joint3, joint2,
+                Math.atan2(joint2.y - joint1.y, joint2.x - joint1.x) + Math.PI / 2);
+            document.getElementById('v3').innerText = getDeg(p3, center3, -Math.PI / 2);
+
+            // Ground hatch
+            ctx.save();
+            ctx.strokeStyle = p.base;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(base.x - 22, base.y, 44, 10);
+            for (let i = 0; i < 5; i++) {
+                ctx.beginPath();
+                ctx.moveTo(base.x - 22 + i * 11, base.y + 10);
+                ctx.lineTo(base.x - 22 + i * 11 - 8, base.y + 18);
+                ctx.strokeStyle = p.text;
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // Reference dashed line from joint1
+            ctx.save();
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = p.dash;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(joint1.x, joint1.y);
+            ctx.lineTo(joint1.x, joint1.y - 70);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+
+            // Links
+            drawLink(base, joint1, 'LINK 1', p.link1, p.glow);
+            drawLink(joint1, joint2, 'LINK 2', p.link2, p.glow);
+            drawLink(joint2, joint3, 'LINK 3', p.link3, p.glow);
+            drawLink(center3, p3, 'LINK ISO', p.linkIso, p.glow);
+
+            // Nodes
+            drawNode(base, p.base, 'FIXED BASE', p.label, p.glow);
+            drawNode(joint1, p.joint1, 'Joint 1', p.label, p.glow);
+            drawNode(joint2, p.joint2, 'Joint 2', p.label, p.glow);
+            drawNode(joint3, p.joint3, 'Joint 3', p.label, p.glow);
+            drawNode(center3, p.center3, 'Center', p.label, false);
+            drawNode(p3, p.p3, 'θ3', p.label, p.glow);
+        }
+
+        function drawLink(p1, p2, label, col, glow) {
+            ctx.save();
+            if (glow) {
+                ctx.shadowColor = col;
+                ctx.shadowBlur = 14;
+            }
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+
+            // Label
+            ctx.fillStyle = glow ? 'rgba(200,220,255,0.55)' : '#64748b';
+            ctx.font = '10px Rajdhani, sans-serif';
+            ctx.fillText(label, (p1.x + p2.x) / 2 + 10, (p1.y + p2.y) / 2);
+        }
+
+        function drawNode(p, col, label, labelCol, glow) {
+            ctx.save();
+            if (glow) {
+                ctx.shadowColor = col;
+                ctx.shadowBlur = 20;
+            }
+            // Outer ring
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            // Inner fill
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+            ctx.restore();
+
+            if (label) {
+                ctx.fillStyle = labelCol;
+                ctx.font = 'bold 10px Orbitron, sans-serif';
+                ctx.fillText(label, p.x + 14, p.y + 4);
+            }
+        }
+
+        /* ---------- MOUSE EVENTS ---------- */
+        canvas.addEventListener('mousedown', (e) => {
+            const r = canvas.getBoundingClientRect();
+            const sx = canvas.width / r.width;
+            const sy = canvas.height / r.height;
+            const m = { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+            if (dist(m, joint2) < 20) dragging = 'joint2';
+            else if (dist(m, joint3) < 20) dragging = 'joint3';
+            else if (dist(m, p3) < 20) dragging = 'p3';
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const r = canvas.getBoundingClientRect();
+            const sx = canvas.width / r.width;
+            const sy = canvas.height / r.height;
+            updatePositions(dragging, (e.clientX - r.left) * sx, (e.clientY - r.top) * sy);
+            draw();
+        });
+
+        window.addEventListener('mouseup', () => dragging = null);
+
+        /* ---------- TOUCH EVENTS ---------- */
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const r = canvas.getBoundingClientRect();
+            const sx = canvas.width / r.width;
+            const sy = canvas.height / r.height;
+            const t = e.touches[0];
+            const m = { x: (t.clientX - r.left) * sx, y: (t.clientY - r.top) * sy };
+            if (dist(m, joint2) < 28) dragging = 'joint2';
+            else if (dist(m, joint3) < 28) dragging = 'joint3';
+            else if (dist(m, p3) < 28) dragging = 'p3';
+        }, { passive: false });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            const r = canvas.getBoundingClientRect();
+            const sx = canvas.width / r.width;
+            const sy = canvas.height / r.height;
+            const t = e.touches[0];
+            updatePositions(dragging, (t.clientX - r.left) * sx, (t.clientY - r.top) * sy);
+            draw();
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => dragging = null);
+
+        // Initial render
+        draw();
+    </script>
+
+
+    <!-- =============================================
+         THEME TOGGLE JAVASCRIPT
+    ============================================= -->
+    <script>
+        (function () {
+            const html = document.documentElement;
+            const btn = document.getElementById('themeToggle');
+            const icons = { dark: '🌙', light: '☀️' };
+
+            // Restore saved preference or default to dark
+            const saved = localStorage.getItem('arm-theme') || 'dark';
+            html.dataset.theme = saved;
+            btn.textContent = icons[saved];
+
+            btn.addEventListener('click', () => {
+                const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+                html.dataset.theme = next;
+                btn.textContent = icons[next];
+                localStorage.setItem('arm-theme', next);
+                // Re-render canvas with new palette
+                draw();
+            });
+        })();
+    </script>
+
+
+    <!-- =============================================
+         FIREBASE PUSH JAVASCRIPT
+    ============================================= -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyA8JH2zfT2bmQn8ONqMOLsi51Eevo0xWD4",
+            authDomain: "project-bd295.firebaseapp.com",
+            databaseURL: "https://project-bd295-default-rtdb.firebaseio.com",
+            projectId: "project-bd295",
+            storageBucket: "project-bd295.firebasestorage.app",
+            messagingSenderId: "61906333650",
+            appId: "1:61906333650:web:08bd9302ec6619d5bce20b"
+        };
+
+        initializeApp(firebaseConfig);
+
+        const DATABASE_URL = 'https://project-bd295-default-rtdb.firebaseio.com/';
+
+        // Push all four angles to Firebase
+        async function pushAngles(theta1, theta2, theta3, clamp) {
+            try {
+                const res = await fetch(`${DATABASE_URL}/sensors.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        angle2: theta2,
+                        angle3: theta1,
+                        angle1: theta3,
+                        angle4: clamp
+                    })
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                console.log('Angles pushed:', await res.json());
+            } catch (err) {
+                console.error('Push error:', err);
+            }
+        }
+
+        // Push every 2 seconds
+        setInterval(() => {
+            const t1 = parseFloat(document.getElementById('v1').innerText);
+            const t2 = parseFloat(document.getElementById('v2').innerText);
+            const t3 = parseFloat(document.getElementById('v3').innerText);
+            const clamp = parseFloat(document.getElementById('clampVal').innerText);
+            pushAngles(180 - t1, 180 - t2, t3, clamp);
+        }, 2000);
+    </script>
+
+</body>
+
+</html>
